@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.embeds import build_suggestion_embed
+from utils.links import contains_link
 
 
 async def _is_admin(interaction: discord.Interaction) -> bool:
@@ -99,6 +100,12 @@ class Vendors(commands.Cog):
     @app_commands.command(name="suggest", description="Suggest a new vendor for the community list")
     @app_commands.describe(name="Vendor name to suggest")
     async def suggest(self, interaction: discord.Interaction, name: str):
+        if contains_link(name):
+            await interaction.response.send_message(
+                "Links aren’t allowed in vendor names. Please submit just the name.",
+                ephemeral=True,
+            )
+            return
         if len(name.strip()) < 2:
             await interaction.response.send_message(
                 "Vendor name must be at least 2 characters.", ephemeral=True

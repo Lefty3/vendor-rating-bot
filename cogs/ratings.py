@@ -2,6 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.links import contains_link, hide_links
+
 
 class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
     score_input = discord.ui.TextInput(
@@ -13,7 +15,7 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
     )
     comment_input = discord.ui.TextInput(
         label="Comment (30 char minimum)",
-        placeholder="Share your experience — this is anonymous. At least 30 characters required.",
+        placeholder="Share your experience anonymously. At least 30 characters. No links.",
         style=discord.TextStyle.paragraph,
         required=True,
         min_length=30,
@@ -37,6 +39,12 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
             return
 
         comment = self.comment_input.value.strip()
+        if contains_link(comment):
+            await interaction.response.send_message(
+                "Links aren’t allowed in reviews. Please remove the link and submit again.",
+                ephemeral=True,
+            )
+            return
         if len(comment) < 30:
             await interaction.response.send_message(
                 f"Your comment must be at least 30 characters (you submitted {len(comment)}). "
@@ -145,7 +153,7 @@ class Ratings(commands.Cog):
             score = r["score"]
             tier = "🟢" if score >= 8 else "🟡" if score >= 4 else "🔴"
             date = r["submitted_at"][:10]
-            comment = f' — "{r["comment"]}"' if r["comment"] else ""
+            comment = f' — "{hide_links(r["comment"])}"' if r["comment"] else ""
             lines.append(f"{tier} **{score}/10**{comment} *(ID: {r['id']} · {date})*")
 
         # Discord embed description limit is 4096 chars. Fit as many reviews as
@@ -166,7 +174,7 @@ class Ratings(commands.Cog):
             description += f"\n*… and {overflow} more review(s) not shown.*"
 
         embed = discord.Embed(
-            title=f"Reviews for {vendor_row['name']}",
+            title=f"Reviews for {hide_links(vendor_row['name'])}",
             description=description,
             color=discord.Color.blurple(),
         )

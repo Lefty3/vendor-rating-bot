@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.embeds import build_vendor_list_embed
+from utils.links import contains_link
 
 
 async def _is_admin(interaction: discord.Interaction) -> bool:
@@ -190,6 +191,12 @@ class Admin(commands.Cog):
             return
 
         new_name = new_name.strip()
+        if contains_link(new_name):
+            await interaction.response.send_message(
+                "Links aren’t allowed in vendor names. Please enter just the name.",
+                ephemeral=True,
+            )
+            return
         if len(new_name) < 2:
             await interaction.response.send_message(
                 "New name must be at least 2 characters.", ephemeral=True
