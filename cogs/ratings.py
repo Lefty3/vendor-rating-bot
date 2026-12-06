@@ -2,6 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from db import DEFAULT_COOLDOWN_DAYS
 from utils.links import contains_link, hide_links
 
 
@@ -54,9 +55,19 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
             return
         db = interaction.client.db
 
-        cooldown_days = int(await db.get_config(interaction.guild_id, "cooldown_days") or 1)
+        cooldown_days = int(
+            await db.get_config(interaction.guild_id, "cooldown_days") or DEFAULT_COOLDOWN_DAYS
+        )
+        saved = await db.add_rating(
+            self.vendor_id, interaction.user.id, interaction.guild_id, score, comment, cooldown_days
+        )
 
-        if await db.on_cooldown(interaction.user.id, self.vendor_id, cooldown_days):
+        if saved is None:
+            await interaction.response.send_message(
+                "This vendor is no longer available to rate.", ephemeral=True
+            )
+            return
+        if not saved:
             hours = await db.cooldown_hours_remaining(
                 interaction.user.id, self.vendor_id, cooldown_days
             )
@@ -67,15 +78,6 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
                 ephemeral=True,
             )
             return
-
-        await db.add_rating(
-            self.vendor_id,
-            interaction.user.id,
-            interaction.guild_id,
-            score,
-            comment,
-            cooldown_days,
-        )
 
         if score >= 8:
             tier = "🟢 APPROVED"
