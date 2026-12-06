@@ -2,6 +2,7 @@ import aiosqlite
 import os
 
 DB_PATH = os.environ.get("DB_PATH", "vendor_ratings.db")
+DEFAULT_COOLDOWN_DAYS = 14
 
 # These env vars override DB config so settings survive redeploys
 _ENV_OVERRIDES = {
@@ -158,8 +159,10 @@ class Database:
                 (target_id, source_id),
             )
             await db.execute(
-                """INSERT OR IGNORE INTO cooldowns (user_id, vendor_id, last_rating)
-                   SELECT user_id, ?, last_rating FROM cooldowns WHERE vendor_id = ?""",
+                """INSERT INTO cooldowns (user_id, vendor_id, last_rating)
+                   SELECT user_id, ?, last_rating FROM cooldowns WHERE vendor_id = ?
+                   ON CONFLICT(user_id, vendor_id) DO UPDATE
+                   SET last_rating = MAX(cooldowns.last_rating, excluded.last_rating)""",
                 (target_id, source_id),
             )
             await db.execute("DELETE FROM cooldowns WHERE vendor_id = ?", (source_id,))
@@ -193,8 +196,24 @@ class Database:
         score: int,
         comment: str | None,
         cooldown_days: int,
-    ):
+    ) -> bool | None:
+        """Return True when saved, False on cooldown, or None if unavailable."""
         async with aiosqlite.connect(self.path) as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                "SELECT 1 FROM vendors WHERE id = ? AND guild_id = ? AND status = 'approved'",
+                (vendor_id, guild_id),
+            ) as cur:
+                if await cur.fetchone() is None:
+                    return None
+            if cooldown_days > 0:
+                async with db.execute(
+                    """SELECT 1 FROM cooldowns WHERE user_id = ? AND vendor_id = ?
+                       AND datetime(last_rating, '+' || ? || ' days') > datetime('now')""",
+                    (user_id, vendor_id, cooldown_days),
+                ) as cur:
+                    if await cur.fetchone():
+                        return False
             await db.execute(
                 "INSERT INTO ratings (vendor_id, user_id, guild_id, score, comment) VALUES (?, ?, ?, ?, ?)",
                 (vendor_id, user_id, guild_id, score, comment),
@@ -205,6 +224,7 @@ class Database:
                     (user_id, vendor_id),
                 )
             await db.commit()
+            return True
 
     async def get_rating(self, rating_id: int, guild_id: int):
         async with aiosqlite.connect(self.path) as db:
@@ -219,18 +239,6 @@ class Database:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("DELETE FROM ratings WHERE id = ?", (rating_id,))
             await db.commit()
-
-    async def on_cooldown(self, user_id: int, vendor_id: int, cooldown_days: int) -> bool:
-        if cooldown_days <= 0:
-            return False
-        async with aiosqlite.connect(self.path) as db:
-            async with db.execute(
-                """SELECT 1 FROM cooldowns
-                   WHERE user_id = ? AND vendor_id = ?
-                   AND datetime(last_rating, '+' || ? || ' days') > datetime('now')""",
-                (user_id, vendor_id, cooldown_days),
-            ) as cur:
-                return await cur.fetchone() is not None
 
     async def cooldown_hours_remaining(self, user_id: int, vendor_id: int, cooldown_days: int) -> int:
         async with aiosqlite.connect(self.path) as db:
