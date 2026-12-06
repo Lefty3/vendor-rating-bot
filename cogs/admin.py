@@ -2,6 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from db import DEFAULT_COOLDOWN_DAYS
 from utils.embeds import build_vendor_list_embed
 from utils.links import contains_link
 
@@ -55,14 +56,14 @@ class Admin(commands.Cog):
     @app_commands.describe(
         live_channel="Type # and select the channel for the live vendor embed",
         admin_channel="Type # and select the channel for vendor suggestions (optional)",
-        cooldown_days="Days a member must wait before rating the same vendor again (default 1)",
+        cooldown_days="Days a member must wait before rating the same vendor again (default 14)",
     )
     async def setup(
         self,
         interaction: discord.Interaction,
         live_channel: str,
         admin_channel: str = "",
-        cooldown_days: app_commands.Range[int, 0, 365] = 1,
+        cooldown_days: app_commands.Range[int, 0, 365] = DEFAULT_COOLDOWN_DAYS,
     ):
         if not await _is_admin(interaction):
             await interaction.response.send_message("Admins only.", ephemeral=True)
