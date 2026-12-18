@@ -4,17 +4,7 @@ from discord.ext import commands
 
 from utils.embeds import build_suggestion_embed
 from utils.links import contains_link
-
-
-async def _is_admin(interaction: discord.Interaction) -> bool:
-    if interaction.permissions.administrator:
-        return True
-    role_id = await interaction.client.db.get_config(interaction.guild_id, "admin_role_id")
-    if role_id:
-        role = interaction.guild.get_role(int(role_id))
-        if role and role in interaction.user.roles:
-            return True
-    return False
+from utils.access import is_admin as _is_admin
 
 
 class VendorApprovalView(discord.ui.View):
@@ -49,14 +39,9 @@ class VendorApprovalView(discord.ui.View):
             return
 
         db = interaction.client.db
-        vendor = await db.get_vendor_by_id(self.vendor_id)
-        if not vendor or vendor["status"] != "pending":
-            await interaction.response.send_message(
-                "This vendor has already been reviewed.", ephemeral=True
-            )
+        if not await db.review_vendor(self.vendor_id, interaction.guild_id, "approved", interaction.user.id):
+            await interaction.response.send_message("This request is no longer pending.", ephemeral=True)
             return
-
-        await db.update_vendor_status(self.vendor_id, "approved", interaction.user.id)
 
         embed = interaction.message.embeds[0]
         embed.color = discord.Color.green()
@@ -74,14 +59,9 @@ class VendorApprovalView(discord.ui.View):
             return
 
         db = interaction.client.db
-        vendor = await db.get_vendor_by_id(self.vendor_id)
-        if not vendor or vendor["status"] != "pending":
-            await interaction.response.send_message(
-                "This vendor has already been reviewed.", ephemeral=True
-            )
+        if not await db.review_vendor(self.vendor_id, interaction.guild_id, "rejected", interaction.user.id):
+            await interaction.response.send_message("This request is no longer pending.", ephemeral=True)
             return
-
-        await db.update_vendor_status(self.vendor_id, "rejected", interaction.user.id)
 
         embed = interaction.message.embeds[0]
         embed.color = discord.Color.red()
@@ -172,7 +152,9 @@ class Vendors(commands.Cog):
             )
             return
 
-        await self.bot.db.update_vendor_status(vendor["id"], "approved", interaction.user.id)
+        if not await self.bot.db.review_vendor(vendor["id"], interaction.guild_id, "approved", interaction.user.id, allow_rejected=True):
+            await interaction.response.send_message("This request has already been reviewed.", ephemeral=True)
+            return
         await interaction.response.send_message(
             f"✅ **{name}** has been approved and added to the vendor list.", ephemeral=True
         )
@@ -203,7 +185,9 @@ class Vendors(commands.Cog):
             )
             return
 
-        await self.bot.db.update_vendor_status(vendor["id"], "rejected", interaction.user.id)
+        if not await self.bot.db.review_vendor(vendor["id"], interaction.guild_id, "rejected", interaction.user.id):
+            await interaction.response.send_message("This request has already been reviewed.", ephemeral=True)
+            return
         await interaction.response.send_message(
             f"❌ **{name}** has been rejected.", ephemeral=True
         )
