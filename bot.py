@@ -13,7 +13,7 @@ COGS = ("cogs.ratings", "cogs.vendors", "cogs.admin")
 
 class VendorBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix="!", intents=discord.Intents.default())
+        super().__init__(command_prefix="!", intents=discord.Intents.default(), allowed_mentions=discord.AllowedMentions.none())
         self.db = Database()
 
     async def setup_hook(self):
@@ -82,5 +82,5 @@ class VendorBot(commands.Bot):
             pass
 
 
-bot = VendorBot()
-bot.run(os.getenv("DISCORD_TOKEN"))
+if __name__ == "__main__":
+    VendorBot().run(os.environ["DISCORD_TOKEN"])
