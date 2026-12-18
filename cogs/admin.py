@@ -4,17 +4,7 @@ from discord.ext import commands
 
 from utils.embeds import build_vendor_list_embed
 from utils.links import contains_link
-
-
-async def _is_admin(interaction: discord.Interaction) -> bool:
-    if interaction.permissions.administrator:
-        return True
-    role_id = await interaction.client.db.get_config(interaction.guild_id, "admin_role_id")
-    if role_id:
-        role = interaction.guild.get_role(int(role_id))
-        if role and role in interaction.user.roles:
-            return True
-    return False
+from utils.access import is_admin as _is_admin
 
 
 async def _resolve_channel(guild: discord.Guild, value: str) -> discord.TextChannel | None:
@@ -34,8 +24,8 @@ async def _resolve_channel(guild: discord.Guild, value: str) -> discord.TextChan
             except discord.NotFound:
                 print(f"[setup] Channel {value} not found")
                 return None
-            except Exception as e:
-                print(f"[setup] Unexpected error fetching channel {value}: {e}")
+            except discord.HTTPException:
+                print("[setup] Unable to fetch channel")
                 return None
         return ch if isinstance(ch, discord.TextChannel) else None
     name = value.lstrip("#")
@@ -55,14 +45,14 @@ class Admin(commands.Cog):
     @app_commands.describe(
         live_channel="Type # and select the channel for the live vendor embed",
         admin_channel="Type # and select the channel for vendor suggestions (optional)",
-        cooldown_days="Days a member must wait before rating the same vendor again (default 1)",
+        cooldown_days="Days a member must wait before rating the same vendor again (omit to keep current setting)",
     )
     async def setup(
         self,
         interaction: discord.Interaction,
         live_channel: str,
         admin_channel: str = "",
-        cooldown_days: app_commands.Range[int, 0, 365] = 1,
+        cooldown_days: app_commands.Range[int, 0, 365] | None = None,
     ):
         if not await _is_admin(interaction):
             await interaction.response.send_message("Admins only.", ephemeral=True)
@@ -80,7 +70,9 @@ class Admin(commands.Cog):
         db = self.bot.db
         await db.set_config(interaction.guild_id, "live_channel_id", str(live_ch.id))
         await db.set_config(interaction.guild_id, "live_message_id", "")
-        await db.set_config(interaction.guild_id, "cooldown_days", str(cooldown_days))
+        if cooldown_days is not None:
+            await db.set_config(interaction.guild_id, "cooldown_days", str(cooldown_days))
+        cooldown_days = await db.cooldown_days(interaction.guild_id)
 
         lines = ["✅ Setup complete!", f"• Live embed → {live_ch.mention}"]
         env_lines = [
@@ -129,7 +121,7 @@ class Admin(commands.Cog):
             return
 
         vendor = await db.get_vendor_by_id(rating["vendor_id"])
-        await db.delete_rating(rating_id)
+        await db.delete_rating(rating_id, interaction.guild_id)
 
         await interaction.response.send_message(
             f"🗑️ Rating **#{rating_id}** (score: {rating['score']}/10"
