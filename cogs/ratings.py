@@ -22,12 +22,16 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
         max_length=500,
     )
 
-    def __init__(self, vendor_id: int, vendor_name: str):
-        super().__init__()
+    def __init__(self, vendor_id: int, vendor_name: str, owner: int, guild: int):
+        super().__init__(timeout=600)
+        self.owner, self.guild = owner, guild
         self.vendor_id = vendor_id
         self.vendor_name = vendor_name
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not self.guild or interaction.guild_id != self.guild or interaction.user.id != self.owner:
+            await interaction.response.send_message("Open your own review using /rate.", ephemeral=True)
+            return
         try:
             score = int(self.score_input.value.strip())
             if not 1 <= score <= 10:
@@ -54,9 +58,12 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
             return
         db = interaction.client.db
 
-        cooldown_days = int(await db.get_config(interaction.guild_id, "cooldown_days") or 1)
-
-        if await db.on_cooldown(interaction.user.id, self.vendor_id, cooldown_days):
+        cooldown_days = await db.cooldown_days(self.guild)
+        result = await db.add_rating(self.vendor_id, self.owner, self.guild, score, comment, cooldown_days)
+        if result == "unavailable":
+            await interaction.response.send_message("Vendor unavailable. Please reopen /rate.", ephemeral=True)
+            return
+        if result == "cooldown":
             hours = await db.cooldown_hours_remaining(
                 interaction.user.id, self.vendor_id, cooldown_days
             )
@@ -68,24 +75,8 @@ class RatingModal(discord.ui.Modal, title="Rate a Vendor"):
             )
             return
 
-        await db.add_rating(
-            self.vendor_id,
-            interaction.user.id,
-            interaction.guild_id,
-            score,
-            comment,
-            cooldown_days,
-        )
-
-        if score >= 8:
-            tier = "🟢 APPROVED"
-        elif score >= 4:
-            tier = "🟡 USE WITH CAUTION"
-        else:
-            tier = "🔴 DO NOT USE"
-
         await interaction.response.send_message(
-            f"{tier}\nYour anonymous rating of **{score}/10** for **{self.vendor_name}** has been recorded.\n"
+            f"Your anonymous rating of **{score}/10** for **{self.vendor_name}** has been recorded.\n"
             f'> "{comment}"',
             ephemeral=True,
         )
@@ -114,7 +105,7 @@ class Ratings(commands.Cog):
             )
             return
 
-        modal = RatingModal(vendor_row["id"], vendor_row["name"])
+        modal = RatingModal(vendor_row["id"], vendor_row["name"], interaction.user.id, interaction.guild_id)
         await interaction.response.send_modal(modal)
 
     @rate.autocomplete("vendor")
